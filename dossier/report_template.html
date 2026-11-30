@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__ | dossier</title>
+<style>
+:root{
+  --bg:#0c0e12; --panel:#13161c; --panel2:#191d25; --line:#242a33; --text:#d7dce3;
+  --muted:#7f8a99; --accent:#22d3ee; --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{display:flex;align-items:baseline;gap:14px;padding:14px 20px;border-bottom:1px solid var(--line);background:var(--panel)}
+header .logo{font-family:var(--mono);font-weight:700}
+header .logo .dev{color:var(--muted)} header .logo .mk{color:var(--accent)}
+header .target{color:#c084fc;font-weight:600}
+header .meta{margin-left:auto;color:var(--muted);font-size:12px}
+.wrap{display:grid;grid-template-columns:1fr 340px;height:calc(100vh - 53px)}
+#graph{position:relative;overflow:hidden}
+#graph svg{width:100%;height:100%;display:block;cursor:grab}
+.side{border-left:1px solid var(--line);overflow:auto;background:var(--panel)}
+.legend{display:flex;flex-wrap:wrap;gap:6px;padding:12px}
+.legend span{font-size:11px;color:var(--muted);display:flex;align-items:center;gap:5px;cursor:pointer;
+  padding:2px 8px;border:1px solid var(--line);border-radius:12px}
+.legend span.off{opacity:.35}
+.legend i{width:9px;height:9px;border-radius:50%}
+h2{font-size:12px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted);margin:16px 12px 6px;font-weight:600}
+table{width:100%;border-collapse:collapse}
+td{padding:5px 12px;border-bottom:1px solid var(--line);vertical-align:top;font-size:13px}
+tr:hover td{background:var(--panel2)}
+td.t{color:var(--accent);font-family:var(--mono);font-size:11px;white-space:nowrap;width:1px}
+td.v{word-break:break-all} td.v a{color:inherit}
+.node text{font-family:var(--mono);font-size:10px;fill:var(--muted);pointer-events:none}
+.node circle{stroke:#0c0e12;stroke-width:1.5;cursor:pointer}
+.edge{stroke:#2b323c;stroke-width:1}
+.pill{display:inline-block;background:var(--panel2);border:1px solid var(--line);border-radius:10px;
+  padding:1px 7px;margin:1px;font-size:11px;color:var(--muted)}
+#tip{position:absolute;pointer-events:none;background:#000;border:1px solid var(--line);border-radius:6px;
+  padding:6px 9px;font-size:12px;display:none;max-width:280px}
+#tip .tt{color:var(--accent);font-family:var(--mono);font-size:10px}
+.bar{padding:10px 12px;border-bottom:1px solid var(--line)}
+.bar input{width:100%;background:var(--bg);border:1px solid var(--line);color:var(--text);
+  padding:7px 10px;border-radius:6px;font:inherit}
+.empty{padding:30px;text-align:center;color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo"><span class="dev">nwstms.</span>dossier</div>
+  <div>target <span class="target" id="target"></span></div>
+  <div class="meta" id="meta"></div>
+</header>
+<div class="wrap">
+  <div id="graph"><div id="tip"></div></div>
+  <div class="side">
+    <div class="legend" id="legend"></div>
+    <div class="bar"><input id="q" type="search" placeholder="Filter entities..."></div>
+    <div id="tables"></div>
+  </div>
+</div>
+<script>
+const D = /*__DATA__*/null;
+const COLORS = {domain:"#22d3ee",subdomain:"#38bdf8",host:"#60a5fa",ip:"#818cf8",email:"#c084fc",
+  person:"#f472b6",org:"#fb923c",leak:"#f43f5e",repo:"#34d399",document:"#fbbf24",social:"#a78bfa",
+  tech:"#94a3b8",note:"#64748b"};
+const esc = s => String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const color = t => COLORS[t] || "#94a3b8";
+document.getElementById("target").textContent = D.target || D.workspace;
+document.getElementById("meta").innerHTML = `${D.entities.length} entities, ${D.edges.length} links`;
+
+// ---- graph ----
+const g = document.getElementById("graph");
+const W = () => g.clientWidth, H = () => g.clientHeight;
+const SVG = "http://www.w3.org/2000/svg";
+const svg = document.createElementNS(SVG,"svg");
+g.appendChild(svg);
+const gEdges = document.createElementNS(SVG,"g"); svg.appendChild(gEdges);
+const gNodes = document.createElementNS(SVG,"g"); svg.appendChild(gNodes);
+const hidden = new Set();
+
+let nodes = D.entities.map(e => ({...e, x:W()/2+(Math.random()-.5)*300, y:H()/2+(Math.random()-.5)*300, vx:0, vy:0}));
+const byId = Object.fromEntries(nodes.map(n=>[n.id,n]));
+let links = D.edges.map(e=>({s:byId[e.source], t:byId[e.target], kind:e.kind})).filter(l=>l.s&&l.t);
+const deg = {}; links.forEach(l=>{deg[l.s.id]=(deg[l.s.id]||0)+1;deg[l.t.id]=(deg[l.t.id]||0)+1;});
+
+const edgeEls = links.map(l=>{const e=document.createElementNS(SVG,"line");e.setAttribute("class","edge");gEdges.appendChild(e);return e;});
+const nodeEls = nodes.map(n=>{
+  const grp=document.createElementNS(SVG,"g");grp.setAttribute("class","node");
+  const c=document.createElementNS(SVG,"circle");
+  const r=5+Math.min(8,(deg[n.id]||0));n.r=r;
+  c.setAttribute("r",r);c.setAttribute("fill",color(n.type));
+  const tx=document.createElementNS(SVG,"text");tx.setAttribute("x",r+3);tx.setAttribute("y",3);
+  tx.textContent=n.value.length>26?n.value.slice(0,24)+"...":n.value;
+  grp.appendChild(c);grp.appendChild(tx);gNodes.appendChild(grp);
+  grp.addEventListener("mousemove",ev=>showTip(ev,n));
+  grp.addEventListener("mouseleave",()=>tip.style.display="none");
+  grp.addEventListener("mousedown",ev=>startDrag(ev,n));
+  n.grp=grp;n.circle=c;return grp;
+});
+
+const tip=document.getElementById("tip");
+function showTip(ev,n){
+  const a=Object.entries(n.attrs||{}).map(([k,v])=>`${esc(k)}=${esc(Array.isArray(v)?v.join(", "):v)}`).join("<br>");
+  tip.innerHTML=`<span class="tt">${esc(n.type)}</span> ${esc(n.value)}`+(a?`<br>${a}`:"");
+  tip.style.display="block";
+  const rect=g.getBoundingClientRect();
+  tip.style.left=(ev.clientX-rect.left+12)+"px";tip.style.top=(ev.clientY-rect.top+12)+"px";
+}
+
+// force simulation
+let drag=null;
+function startDrag(ev,n){drag=n;n.fixed=true;ev.preventDefault();}
+window.addEventListener("mousemove",ev=>{if(!drag)return;const rect=g.getBoundingClientRect();drag.x=ev.clientX-rect.left;drag.y=ev.clientY-rect.top;});
+window.addEventListener("mouseup",()=>{if(drag){drag.fixed=false;drag=null;}});
+
+function tick(){
+  const cx=W()/2, cy=H()/2;
+  for(const n of nodes){ if(hidden.has(n.type)) continue;
+    n.vx+=(cx-n.x)*0.0008; n.vy+=(cy-n.y)*0.0008; }
+  for(let i=0;i<nodes.length;i++){ if(hidden.has(nodes[i].type))continue;
+    for(let j=i+1;j<nodes.length;j++){ if(hidden.has(nodes[j].type))continue;
+      const a=nodes[i],b=nodes[j];let dx=a.x-b.x,dy=a.y-b.y;let d2=dx*dx+dy*dy||1;
+      if(d2<40000){const f=600/d2;const d=Math.sqrt(d2);dx/=d;dy/=d;a.vx+=dx*f;a.vy+=dy*f;b.vx-=dx*f;b.vy-=dy*f;}
+    }}
+  for(const l of links){ if(hidden.has(l.s.type)||hidden.has(l.t.type))continue;
+    let dx=l.t.x-l.s.x,dy=l.t.y-l.s.y;const d=Math.sqrt(dx*dx+dy*dy)||1;const f=(d-90)*0.01;
+    dx/=d;dy/=d;l.s.vx+=dx*f;l.s.vy+=dy*f;l.t.vx-=dx*f;l.t.vy-=dy*f; }
+  for(const n of nodes){ if(n.fixed){n.vx=n.vy=0;continue;} n.x+=n.vx*=.85; n.y+=n.vy*=.85; }
+  for(let i=0;i<links.length;i++){const l=links[i],e=edgeEls[i];const off=hidden.has(l.s.type)||hidden.has(l.t.type);
+    e.style.display=off?"none":"";if(off)continue;
+    e.setAttribute("x1",l.s.x);e.setAttribute("y1",l.s.y);e.setAttribute("x2",l.t.x);e.setAttribute("y2",l.t.y);}
+  for(const n of nodes){n.grp.style.display=hidden.has(n.type)?"none":"";if(!hidden.has(n.type))n.grp.setAttribute("transform",`translate(${n.x},${n.y})`);}
+  requestAnimationFrame(tick);
+}
+tick();
+
+// pan + zoom
+let view={x:0,y:0,k:1},panning=null;
+function apply(){gEdges.setAttribute("transform",`translate(${view.x},${view.y}) scale(${view.k})`);gNodes.setAttribute("transform",gEdges.getAttribute("transform"));}
+svg.addEventListener("mousedown",e=>{if(e.target===svg){panning={x:e.clientX-view.x,y:e.clientY-view.y};svg.style.cursor="grabbing";}});
+window.addEventListener("mousemove",e=>{if(panning){view.x=e.clientX-panning.x;view.y=e.clientY-panning.y;apply();}});
+window.addEventListener("mouseup",()=>{panning=null;svg.style.cursor="grab";});
+svg.addEventListener("wheel",e=>{e.preventDefault();const s=e.deltaY<0?1.1:0.9;view.k=Math.max(.2,Math.min(4,view.k*s));apply();},{passive:false});
+
+// legend
+const legend=document.getElementById("legend");
+Object.keys(COLORS).filter(t=>D.counts[t]).forEach(t=>{
+  const s=document.createElement("span");s.innerHTML=`<i style="background:${COLORS[t]}"></i>${t} ${D.counts[t]}`;
+  s.onclick=()=>{s.classList.toggle("off");if(hidden.has(t))hidden.delete(t);else hidden.add(t);};
+  legend.appendChild(s);
+});
+
+// tables
+function render(filter){
+  const box=document.getElementById("tables");
+  const types=Object.keys(COLORS).filter(t=>D.counts[t]);
+  let html="";
+  for(const t of types){
+    let rows=D.entities.filter(e=>e.type===t);
+    if(filter) rows=rows.filter(e=>JSON.stringify(e).toLowerCase().includes(filter));
+    if(!rows.length)continue;
+    html+=`<h2>${t} (${rows.length})</h2><table>`;
+    for(const e of rows.slice(0,400)){
+      const url=e.attrs&&e.attrs.url;
+      const v=url?`<a href="${esc(url)}" target="_blank" rel="noreferrer">${esc(e.value)}</a>`:esc(e.value);
+      html+=`<tr><td class="t">${esc(t)}</td><td class="v">${v}</td></tr>`;
+    }
+    html+="</table>";
+  }
+  box.innerHTML=html||`<div class="empty">nothing matches</div>`;
+}
+render("");
+document.getElementById("q").addEventListener("input",e=>render(e.target.value.toLowerCase()));
+</script>
+</body>
+</html>
