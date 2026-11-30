@@ -24,12 +24,25 @@ class Subdomains(Module):
 
     def run(self, ctx):
         domain = self.get("domain").strip().lstrip(".").lower()
-        try:
-            r = client().get("https://crt.sh/", params={"q": f"%.{domain}", "output": "json"})
-            r.raise_for_status()
-            rows = r.json()
-        except Exception as e:
-            raise ModuleError(f"crt.sh request failed: {type(e).__name__}: {e}")
+        # crt.sh is often slow or briefly down, so give it a long timeout and
+        # one retry before giving up
+        rows = None
+        last = None
+        for attempt in range(2):
+            try:
+                if attempt:
+                    ctx.info("crt.sh timed out, retrying once...")
+                r = client().get("https://crt.sh/",
+                                 params={"q": f"%.{domain}", "output": "json"}, timeout=60)
+                r.raise_for_status()
+                rows = r.json()
+                break
+            except Exception as e:
+                last = e
+        if rows is None:
+            raise ModuleError(
+                f"crt.sh didn't answer ({type(last).__name__}). It's frequently slow, "
+                "try again in a minute. Meanwhile infra/rdap and infra/dns_records work.")
 
         names: set[str] = set()
         for row in rows:

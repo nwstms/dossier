@@ -223,6 +223,13 @@ class DossierConsole:
                 if key in self.current.opts and not self.current.opts[key].value:
                     self.current.opts[key].value = self.session.target
         info(f"using [accent]{self.current.name}[/accent]")
+        # show what it needs right away, so it's clear what to do next
+        self.c_options([])
+        missing = self.current.missing()
+        if missing:
+            console.print(f"[muted]next: set {' and '.join(missing)}, then[/muted] [accent]run[/accent]")
+        else:
+            console.print("[muted]next:[/muted] [accent]run[/accent]")
 
     def c_back(self, args):
         self.current = None
@@ -268,7 +275,9 @@ class DossierConsole:
             return
         missing = self.current.missing()
         if missing:
-            return err(f"set required options first: {', '.join(missing)}")
+            err(f"missing required option(s): {', '.join(missing)}")
+            self.c_options([])
+            return
         if self.current.active:
             warn("this module sends traffic to the target, make sure it's authorized")
         before = len(self.session.entities)
