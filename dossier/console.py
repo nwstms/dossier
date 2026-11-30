@@ -88,6 +88,9 @@ class DossierConsole:
             "exit": self.c_exit, "quit": self.c_exit,
         }
         self.pt_style = Style.from_dict({"": "", "prompt": "#00d7d7 bold"})
+        # prompt_toolkit writes the history file on every accepted line, so the
+        # directory has to exist before the first keypress, not just at save()
+        self.session.data_dir.mkdir(parents=True, exist_ok=True)
         self.ptk = PromptSession(
             history=FileHistory(str(self.session.data_dir / ".history")),
             completer=ConsoleCompleter(self), complete_while_typing=True,

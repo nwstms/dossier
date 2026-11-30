@@ -24,7 +24,7 @@ Python 3.10+.
 Linux / macOS:
 
 ```
-git clone https://github.com/<user>/dossier
+git clone https://github.com/nwstms/dossier
 cd dossier
 python3 -m venv .venv
 source .venv/bin/activate
@@ -34,7 +34,7 @@ pip install -e .
 Windows (PowerShell):
 
 ```
-git clone https://github.com/<user>/dossier
+git clone https://github.com/nwstms/dossier
 cd dossier
 python -m venv .venv
 .venv\Scripts\Activate.ps1
